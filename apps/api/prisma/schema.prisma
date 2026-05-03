@@ -1,0 +1,299 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  admin
+  trainer
+  coordinator
+  student
+}
+
+enum UserStatus {
+  unverified
+  active
+  inactive
+}
+
+enum CourseCategory {
+  ml
+  dl
+  nlp
+  cv
+  data_science
+  mlops
+  ai_ethics
+  gen_ai
+}
+
+enum CourseDifficulty {
+  beginner
+  intermediate
+  advanced
+}
+
+enum CourseStatus {
+  draft
+  in_review
+  published
+  archived
+}
+
+enum LessonContentType {
+  video
+  pdf
+  assignment
+  external_link
+}
+
+enum ScheduleStatus {
+  upcoming
+  active
+  completed
+  cancelled
+}
+
+enum NotificationStatus {
+  pending
+  sent
+  failed
+}
+
+enum CmsContentType {
+  text
+  html
+  markdown
+  image_url
+  json
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  name               String
+  email              String               @unique
+  passwordHash       String
+  role               UserRole
+  status             UserStatus           @default(unverified)
+  profilePictureUrl  String?
+  bio                String?
+  emailVerifiedAt    DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  createdCourses     Course[]             @relation("CourseCreator")
+  courseAssignments  CourseTrainer[]
+  enrollments        Enrollment[]         @relation("StudentEnrollments")
+  refreshTokens      RefreshToken[]
+  notifications      Notification[]
+  reviews            Review[]
+  createdSchedules   CourseSchedule[]     @relation("ScheduleCreator")
+  updatedCms         CmsContent[]
+  verificationTokens VerificationToken[]
+  passwordResetTokens PasswordResetToken[]
+}
+
+model RefreshToken {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String
+  expiresAt  DateTime
+  revoked    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PasswordResetToken {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Course {
+  id                String           @id @default(cuid())
+  title             String
+  description       String
+  category          CourseCategory
+  difficulty        CourseDifficulty
+  durationHours     Int
+  price             Float            @default(0)
+  thumbnailUrl      String
+  trailerVideoUrl   String?
+  tags              String           @default("[]")
+  status            CourseStatus     @default(draft)
+  isFeatured        Boolean          @default(false)
+  rejectionFeedback String?
+  createdBy         String
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  creator           User             @relation("CourseCreator", fields: [createdBy], references: [id])
+  trainers          CourseTrainer[]
+  modules           Module[]
+  enrollments       Enrollment[]
+  schedules         CourseSchedule[]
+  reviews           Review[]
+}
+
+model CourseTrainer {
+  id         String   @id @default(cuid())
+  courseId   String
+  trainerId  String
+  assignedAt DateTime @default(now())
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  trainer    User     @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, trainerId])
+}
+
+model Module {
+  id         String   @id @default(cuid())
+  courseId   String
+  title      String
+  orderIndex Int
+  createdAt  DateTime @default(now())
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons    Lesson[]
+}
+
+model Lesson {
+  id         String          @id @default(cuid())
+  moduleId   String
+  title      String
+  orderIndex Int
+  isPreview  Boolean         @default(false)
+  createdAt  DateTime        @default(now())
+  module     Module          @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  contents   LessonContent[]
+  progress   LessonProgress[]
+}
+
+model LessonContent {
+  id              String            @id @default(cuid())
+  lessonId        String
+  contentType     LessonContentType
+  title           String?
+  contentUrl      String?
+  contentData     String?
+  durationSeconds Int?
+  orderIndex      Int
+  createdAt       DateTime          @default(now())
+  lesson          Lesson            @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+model Enrollment {
+  id                   String           @id @default(cuid())
+  studentId            String
+  courseId             String
+  scheduleId           String?
+  enrolledAt           DateTime         @default(now())
+  completedAt          DateTime?
+  progressPercent      Float            @default(0)
+  lastAccessedLessonId String?
+  student              User             @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
+  course               Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  schedule             CourseSchedule?  @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  progress             LessonProgress[]
+
+  @@unique([studentId, courseId])
+}
+
+model LessonProgress {
+  id           String      @id @default(cuid())
+  enrollmentId String
+  lessonId     String
+  completed    Boolean     @default(false)
+  completedAt  DateTime?
+  enrollment   Enrollment  @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson       Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+}
+
+model CourseSchedule {
+  id            String          @id @default(cuid())
+  courseId      String
+  startDate     DateTime
+  endDate       DateTime
+  sessionDays   String          @default("[]")
+  sessionTime   String?
+  maxEnrollment Int?
+  status        ScheduleStatus  @default(upcoming)
+  createdBy     String
+  createdAt     DateTime        @default(now())
+  course        Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  creator       User            @relation("ScheduleCreator", fields: [createdBy], references: [id])
+  enrollments   Enrollment[]
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  courseId   String
+  studentId  String
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student    User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, studentId])
+}
+
+model Notification {
+  id        String             @id @default(cuid())
+  userId    String
+  type      String
+  subject   String
+  body      String
+  status    NotificationStatus @default(pending)
+  attempts  Int                @default(0)
+  sentAt    DateTime?
+  createdAt DateTime           @default(now())
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CmsContent {
+  id          String         @id @default(cuid())
+  key         String         @unique
+  value       String
+  contentType CmsContentType @default(text)
+  updatedBy   String?
+  updatedAt   DateTime       @updatedAt
+  updater     User?          @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+}
+
+model Testimonial {
+  id           String  @id @default(cuid())
+  studentName  String
+  courseName   String
+  quote        String
+  avatarUrl    String?
+  isPublished  Boolean @default(false)
+  orderIndex   Int     @default(0)
+}
+
+model Faq {
+  id          String  @id @default(cuid())
+  question    String
+  answer      String
+  orderIndex  Int     @default(0)
+  isPublished Boolean @default(true)
+}
